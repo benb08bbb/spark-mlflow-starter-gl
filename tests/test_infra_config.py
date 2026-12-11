@@ -92,43 +92,18 @@ def test_makefile_recipes_use_tab_indentation() -> None:
 
 
 @pytest.mark.parametrize(
-    ("module_name", "kwargs"),
+    "module_name",
     [
-        ("src.01_build_features", {"input_path": Path("data/raw_T0_train.parquet")}),
-        (
-            "src.02_train_model",
-            {
-                "entity_input": Path("data/raw_T0_train.parquet"),
-                "feast_repo": Path("feature_repo"),
-                "experiment_name": "test",
-                "model_name": "test_model",
-                "champion_alias": "champion",
-                "cutoff_date": "2026-05-15",
-            },
-        ),
-        (
-            "src.03_batch_inference",
-            {
-                "input_path": Path("data/raw_T1_prod_normal.parquet"),
-                "output_path": Path("data/predictions_T1_normal.parquet"),
-                "batch_name": "T1_normal",
-                "model_uri": "models:/corptech_employee_churn@champion",
-            },
-        ),
-        (
-            "src.04_drift_monitoring",
-            {
-                "reference_path": Path("data/raw_T0_train.parquet"),
-                "current_path": Path("data/predictions_T1_normal.parquet"),
-                "batch_name": "T1_normal",
-            },
-        ),
+        "src.01_build_features",
+        "src.02_train_model",
+        "src.03_batch_inference",
+        "src.04_drift_monitoring",
     ],
 )
-def test_student_skeletons_raise_not_implemented(module_name: str, kwargs: dict) -> None:
+def test_pipeline_modules_expose_run_and_parse_args(module_name: str) -> None:
     module = importlib.import_module(module_name)
-    with pytest.raises(NotImplementedError):
-        module.run(**kwargs)
+    assert callable(module.run)
+    assert callable(module.parse_args)
 
 
 def test_docker_compose_and_spark_dockerfile_settings() -> None:
