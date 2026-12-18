@@ -28,8 +28,8 @@ flowchart LR
 
 ## 2. Feast Point-in-Time Join & Leakage Prevention (Milestone 1)
 
-1. **Leak-Free Rolling Windows in PySpark (`src/01_build_features.py`):**
-   Features are computed per employee using `Window.partitionBy("emp_id").orderBy("event_timestamp")` with strictly backward-looking bounds (`rowsBetween(-6, 0)` for 7-day windows and `rowsBetween(-29, 0)` for 30-day windows). Because the upper bound is `0` (current row), future rows never leak into historical feature values.
+1. **Shared Leak-Free Rolling Windows in PySpark (`src/common/features.py` -> `src/01_build_features.py` & `src/03_batch_inference.py`):**
+   Features are computed per employee in the shared `add_rolling_features()` helper using `Window.partitionBy("emp_id").orderBy("event_timestamp")` with strictly backward-looking bounds (`rowsBetween(-6, 0)` for 7-day windows and `rowsBetween(-29, 0)` for 30-day windows). Because the upper bound is `0` (current row), future rows never leak into historical feature values, and reusing the same transformation across Milestone 1 and Milestone 3 guarantees training-serving parity.
 2. **Feast Configuration (`feature_repo/features.py`):**
    - `Entity`: `emp_id` (`join_keys=["emp_id"]`)
    - `FileSource`: `s3://feast-offline/features/employee_churn_features.parquet` with `timestamp_field="event_timestamp"`, `created_timestamp_column="created_timestamp"`, and `s3_endpoint_override=S3_ENDPOINT_URL`.
@@ -77,6 +77,5 @@ Training uses a strict chronological split at `--cutoff-date 2026-05-15`:
 
 ### Grafana Dashboard Screenshots
 
-Save compressed PNG screenshots from `http://localhost:3000` into `docs/images/` and verify the links below:
 - **Healthy Batch (`T1_normal`):** ![Grafana T1 Normal](./images/grafana_t1_normal.png)
 - **Drift & DQ Alert (`T2_drift`):** ![Grafana T2 Drift](./images/grafana_t2_drift.png)

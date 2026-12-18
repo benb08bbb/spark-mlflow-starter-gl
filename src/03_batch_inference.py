@@ -13,10 +13,9 @@ import mlflow.sklearn
 import pandas as pd
 from mlflow.exceptions import MlflowException
 from mlflow.tracking import MlflowClient
-from pyspark.sql import Window
-from pyspark.sql import functions as F
 
 from src.common.config import Settings
+from src.common.features import add_rolling_features
 from src.common.spark_session import get_spark_session
 
 CATEGORICAL_FEATURES = ["department", "seniority_level", "work_mode"]
@@ -40,33 +39,11 @@ NUMERIC_FEATURES = [
 
 
 def _compute_inference_features(input_path: Path) -> pd.DataFrame:
-    """Read raw batch Parquet in PySpark and compute leak-free rolling features."""
+    """Read raw batch Parquet in PySpark and compute shared leak-free rolling features."""
     spark = get_spark_session("batch-inference-features")
     try:
         raw_df = spark.read.parquet(str(input_path))
-        w7 = Window.partitionBy("emp_id").orderBy("event_timestamp").rowsBetween(-6, 0)
-        w30 = Window.partitionBy("emp_id").orderBy("event_timestamp").rowsBetween(-29, 0)
-
-        enriched_df = (
-            raw_df.withColumn(
-                "avg_daily_hours_7d", F.avg(F.col("daily_hours")).over(w7).cast("double")
-            )
-            .withColumn("avg_daily_hours_30d", F.avg(F.col("daily_hours")).over(w30).cast("double"))
-            .withColumn(
-                "overtime_days_7d",
-                F.sum(F.when(F.col("daily_hours") > 9.0, F.lit(1)).otherwise(F.lit(0)))
-                .over(w7)
-                .cast("long"),
-            )
-            .withColumn(
-                "weekend_work_days_30d",
-                F.sum(F.coalesce(F.col("is_weekend_work"), F.lit(0))).over(w30).cast("long"),
-            )
-            .withColumn(
-                "avg_billable_ratio_30d",
-                F.avg(F.col("billable_ratio")).over(w30).cast("double"),
-            )
-        )
+        enriched_df = add_rolling_features(raw_df)
         pdf = enriched_df.toPandas()
     finally:
         spark.stop()

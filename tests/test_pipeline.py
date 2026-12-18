@@ -68,6 +68,26 @@ def test_batch_inference_is_decoupled_from_training() -> None:
     assert "02_train_model" not in infer_src
 
 
+def test_rolling_features_shared_across_milestone1_and_milestone3() -> None:
+    m1 = importlib.import_module("src.01_build_features")
+    m3 = importlib.import_module("src.03_batch_inference")
+    common_features = importlib.import_module("src.common.features")
+
+    assert m1.add_rolling_features is common_features.add_rolling_features
+    assert m3.add_rolling_features is common_features.add_rolling_features
+    assert common_features.ROLLING_FEATURE_COLUMNS == [
+        "avg_daily_hours_7d",
+        "avg_daily_hours_30d",
+        "overtime_days_7d",
+        "weekend_work_days_30d",
+        "avg_billable_ratio_30d",
+    ]
+
+    features_src = (REPO_ROOT / "src" / "common" / "features.py").read_text("utf-8")
+    assert "rowsBetween(-6, 0)" in features_src
+    assert "rowsBetween(-29, 0)" in features_src
+
+
 def test_missing_input_raises_file_not_found(tmp_path: Path) -> None:
     m3 = importlib.import_module("src.03_batch_inference")
     m4 = importlib.import_module("src.04_drift_monitoring")

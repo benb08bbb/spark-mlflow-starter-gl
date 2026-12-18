@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from feast import FeatureStore
-from pyspark.sql import DataFrame, Window
+from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from feature_repo.features import (
@@ -15,14 +15,11 @@ from feature_repo.features import (
     emp_id,
     employee_churn_features,
 )
+from src.common.features import ROLLING_FEATURE_COLUMNS, add_rolling_features
 from src.common.spark_session import get_spark_session
 
 FEATURE_COLUMNS = [
-    "avg_daily_hours_7d",
-    "avg_daily_hours_30d",
-    "overtime_days_7d",
-    "weekend_work_days_30d",
-    "avg_billable_ratio_30d",
+    *ROLLING_FEATURE_COLUMNS,
     "department",
     "seniority_level",
     "work_mode",
@@ -40,27 +37,9 @@ FEATURE_COLUMNS = [
 
 
 def build_rolling_features(df: DataFrame) -> DataFrame:
-    """Compute leak-free 7d and 30d rolling behavioral features per employee."""
-    w7 = Window.partitionBy("emp_id").orderBy("event_timestamp").rowsBetween(-6, 0)
-    w30 = Window.partitionBy("emp_id").orderBy("event_timestamp").rowsBetween(-29, 0)
-
+    """Compute leak-free 7d and 30d rolling behavioral features for Feast offline storage."""
     return (
-        df.withColumn("avg_daily_hours_7d", F.avg(F.col("daily_hours")).over(w7).cast("double"))
-        .withColumn("avg_daily_hours_30d", F.avg(F.col("daily_hours")).over(w30).cast("double"))
-        .withColumn(
-            "overtime_days_7d",
-            F.sum(F.when(F.col("daily_hours") > 9.0, F.lit(1)).otherwise(F.lit(0)))
-            .over(w7)
-            .cast("long"),
-        )
-        .withColumn(
-            "weekend_work_days_30d",
-            F.sum(F.coalesce(F.col("is_weekend_work"), F.lit(0))).over(w30).cast("long"),
-        )
-        .withColumn(
-            "avg_billable_ratio_30d",
-            F.avg(F.col("billable_ratio")).over(w30).cast("double"),
-        )
+        add_rolling_features(df)
         .withColumn("created_timestamp", F.current_timestamp())
         .select(
             "emp_id",

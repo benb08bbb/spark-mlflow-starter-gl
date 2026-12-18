@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from datetime import timedelta
 
-from feast import Entity, FeatureView, Field, FileSource
+from feast import Entity, FeatureView, Field, FileSource, ValueType
 from feast.types import Float64, Int64, String
 
 OFFLINE_FEATURES_URI = "s3://feast-offline/features/employee_churn_features.parquet"
@@ -15,6 +15,7 @@ DEFAULT_FEATURE_TTL = timedelta(days=365)
 emp_id = Entity(
     name="emp_id",
     join_keys=["emp_id"],
+    value_type=ValueType.STRING,
     description="Unique employee identifier.",
 )
 
