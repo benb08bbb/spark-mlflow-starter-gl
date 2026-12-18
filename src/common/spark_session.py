@@ -24,9 +24,12 @@ def get_spark_session(
     access_key = os.getenv("AWS_ACCESS_KEY_ID", "minioadmin")
     secret_key = os.getenv("AWS_SECRET_ACCESS_KEY", "minioadmin")
 
+    driver_memory = os.getenv("SPARK_DRIVER_MEMORY", "2g")
+
     builder = (
         SparkSession.builder.appName(app_name)
         .master(resolved_master)
+        .config("spark.driver.memory", driver_memory)
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.shuffle.partitions", str(shuffle_partitions))
         .config("spark.hadoop.mapreduce.fileoutputcommitter.marksuccessfuljobs", "false")

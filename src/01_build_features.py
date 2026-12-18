@@ -1,29 +1,59 @@
-"""Milestone 1: PySpark feature engineering & Feast offline/online materialization.
-
-TODO (Student Deliverable):
-1. Initialize a SparkSession via `src.common.spark_session.get_spark_session`.
-2. Read the input Parquet dataset (default: `data/raw_T0_train.parquet`).
-3. Compute rolling 7-day and 30-day behavioral features per `emp_id` ordered by
-   `event_timestamp` using PySpark `Window` functions (no future leakage!):
-   - `avg_daily_hours_7d`, `avg_daily_hours_30d`
-   - `overtime_days_7d` (days with `daily_hours > 9.0`)
-   - `weekend_work_days_30d`
-   - `avg_billable_ratio_30d`
-   - `created_timestamp` (`current_timestamp()`)
-4. Write the resulting feature table as Parquet to MinIO (`s3a://feast-offline/...`
-   or via pyarrow/s3fs to `s3://feast-offline/...`) ensuring UTC timestamps.
-5. Unless `--skip-materialize` is set:
-   - Run `FeatureStore(repo_path=feast_repo).apply(...)` (or `feast apply`).
-   - Materialize features into Redis online store (`store.materialize(...)`).
-   - Verify a sample `store.get_historical_features(...)` call succeeds without leakage.
-"""
+"""Milestone 1: PySpark feature engineering & Feast offline/online materialization."""
 
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from feature_repo.features import OFFLINE_FEATURES_URI
+from feast import FeatureStore
+from pyspark.sql import DataFrame
+from pyspark.sql import functions as F
+
+from feature_repo.features import (
+    OFFLINE_FEATURES_URI,
+    emp_id,
+    employee_churn_features,
+)
+from src.common.features import ROLLING_FEATURE_COLUMNS, add_rolling_features
+from src.common.spark_session import get_spark_session
+
+FEATURE_COLUMNS = [
+    *ROLLING_FEATURE_COLUMNS,
+    "department",
+    "seniority_level",
+    "work_mode",
+    "compa_ratio",
+    "tenure_years",
+    "months_since_promotion",
+    "distance_km",
+    "daily_hours",
+    "enps_score",
+    "work_life_balance",
+    "compensation_fairness",
+    "manager_support",
+    "career_growth",
+]
+
+
+def build_rolling_features(df: DataFrame) -> DataFrame:
+    """Compute leak-free 7d and 30d rolling behavioral features for Feast offline storage."""
+    return (
+        add_rolling_features(df)
+        .withColumn("created_timestamp", F.current_timestamp())
+        .select(
+            "emp_id",
+            "event_timestamp",
+            "created_timestamp",
+            *FEATURE_COLUMNS,
+        )
+    )
+
+
+def _to_utc_datetime(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def run(
@@ -33,11 +63,61 @@ def run(
     skip_materialize: bool = False,
 ) -> None:
     """Compute PySpark rolling features and materialize them into Feast."""
-    # TODO (Student — Milestone 1): Implement PySpark Window feature engineering
-    # and Feast offline/online materialization.
-    raise NotImplementedError(
-        "TODO (Milestone 1): Implement PySpark rolling features and Feast materialization."
-    )
+    spark = get_spark_session("build-employee-churn-features")
+    try:
+        raw_df = spark.read.parquet(str(input_path))
+        features_df = build_rolling_features(raw_df).cache()
+        row_count = features_df.count()
+
+        s3a_uri = (
+            output_uri.replace("s3://", "s3a://", 1)
+            if output_uri.startswith("s3://")
+            else output_uri
+        )
+        features_df.coalesce(1).write.mode("overwrite").parquet(s3a_uri)
+        print(f"Wrote {row_count:,} feature rows to {s3a_uri}")
+
+        min_ts, max_ts = features_df.agg(F.min("event_timestamp"), F.max("event_timestamp")).first()
+        sample_entities = (
+            features_df.select("emp_id", "event_timestamp").orderBy("event_timestamp").limit(5)
+        ).toPandas()
+    finally:
+        spark.stop()
+
+    if skip_materialize:
+        print("Skipping Feast apply/materialize (--skip-materialize set).")
+        return
+
+    store = FeatureStore(repo_path=str(feast_repo))
+    store.apply([emp_id, employee_churn_features])
+    print("Applied Feast Entity and FeatureView definitions.")
+
+    start_dt = _to_utc_datetime(min_ts) - timedelta(days=1)
+    end_dt = _to_utc_datetime(max_ts) + timedelta(days=1)
+    store.materialize(start_date=start_dt, end_date=end_dt)
+    print(f"Materialized features to Redis for window {start_dt.date()} .. {end_dt.date()}.")
+
+    if sample_entities["event_timestamp"].dt.tz is None:
+        sample_entities["event_timestamp"] = sample_entities["event_timestamp"].dt.tz_localize(
+            "UTC"
+        )
+    else:
+        sample_entities["event_timestamp"] = sample_entities["event_timestamp"].dt.tz_convert("UTC")
+    hist_df = store.get_historical_features(
+        entity_df=sample_entities,
+        features=[f"employee_churn_features:{col}" for col in FEATURE_COLUMNS[:5]],
+    ).to_df()
+    print(f"Historical feature check: {len(hist_df)} rows, columns={list(hist_df.columns)}")
+
+    online_resp = store.get_online_features(
+        features=[
+            "employee_churn_features:avg_daily_hours_7d",
+            "employee_churn_features:avg_daily_hours_30d",
+            "employee_churn_features:overtime_days_7d",
+        ],
+        entity_rows=[{"emp_id": "EMP_0001"}],
+    ).to_dict()
+    print(f"Online feature check (EMP_0001): {online_resp}")
 
 
 def parse_args() -> argparse.Namespace:

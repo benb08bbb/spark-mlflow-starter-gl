@@ -12,6 +12,11 @@ ENV/
 .ruff_cache/
 .mypy_cache/
 .coverage
+
+# CI caches & reports (.gitlab-ci.yml)
+.uv-cache/
+.trivy-cache/
+pytest-report.xml
 htmlcov/
 
 # Jupyter Notebook checkpoints
