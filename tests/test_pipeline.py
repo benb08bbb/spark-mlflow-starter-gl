@@ -131,3 +131,64 @@ def test_extract_evidently_metrics_parses_dict() -> None:
     assert share == pytest.approx(0.1875)
     assert feat_psi == {"daily_hours": pytest.approx(4.4115)}
     assert pred_psi == pytest.approx(0.25)
+
+
+def _drift_frame(rng: np.random.Generator, n: int, hours_scale: float, beta: tuple) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "department": rng.choice(["Engineering", "Data", "Sales"], size=n),
+            "daily_hours": rng.normal(5.5, 2.0, size=n) * hours_scale,
+            "enps_score": rng.uniform(0.0, 10.0, size=n),
+            "prediction_proba": rng.beta(*beta, size=n),
+        }
+    )
+
+
+def test_compute_drift_metrics_reports_prediction_psi() -> None:
+    m4 = importlib.import_module("src.04_drift_monitoring")
+    rng = np.random.default_rng(7)
+    reference = _drift_frame(rng, 2_000, 1.0, (2, 30))
+    stable = _drift_frame(rng, 2_000, 1.0, (2, 30))
+    drifted = _drift_frame(rng, 2_000, 1.4, (6, 20))
+
+    ref_raw = reference.drop(columns="prediction_proba")
+    pred_ref = reference[["prediction_proba"]]
+
+    _, stable_psi, stable_pred_psi, _ = m4.compute_drift_metrics(ref_raw, stable, pred_ref)
+    share, drift_psi, drift_pred_psi, snapshots = m4.compute_drift_metrics(
+        ref_raw, drifted, pred_ref
+    )
+
+    assert len(snapshots) == 2
+    assert "prediction_proba" not in stable_psi
+    assert 0.0 < stable_pred_psi < 0.1
+    assert drift_pred_psi > 0.2
+    assert drift_psi["daily_hours"] > stable_psi["daily_hours"]
+    assert share > 0.0
+
+
+def test_prediction_reference_is_required(tmp_path: Path) -> None:
+    m4 = importlib.import_module("src.04_drift_monitoring")
+    raw_ref = pd.DataFrame({"daily_hours": [1.0, 2.0]})
+
+    with pytest.raises(ValueError, match="prediction-reference"):
+        m4._load_prediction_reference(raw_ref, None)
+    with pytest.raises(FileNotFoundError):
+        m4._load_prediction_reference(raw_ref, tmp_path / "missing.parquet")
+
+    scored_path = tmp_path / "scored.parquet"
+    pd.DataFrame({"prediction_proba": [0.1, 0.2], "emp_id": ["a", "b"]}).to_parquet(scored_path)
+    loaded = m4._load_prediction_reference(raw_ref, scored_path)
+    assert list(loaded.columns) == ["prediction_proba"]
+
+    with pytest.raises(ValueError, match="prediction_proba"):
+        m4.compute_drift_metrics(raw_ref, raw_ref, loaded)
+
+
+def test_monitor_tasks_pass_scored_prediction_reference() -> None:
+    makefile = (REPO_ROOT / "Makefile").read_text("utf-8")
+    run_ps1 = (REPO_ROOT / "scripts" / "run.ps1").read_text("utf-8")
+    for text in (makefile, run_ps1):
+        assert "data/predictions_T0_reference.parquet" in text
+        assert text.count("--prediction-reference data/predictions_T0_reference.parquet") == 2
+        assert "--start-date 2026-05-15" in text

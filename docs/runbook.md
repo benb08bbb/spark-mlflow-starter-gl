@@ -57,10 +57,10 @@
 # Milestone 2: Train & register @champion model in MLflow
 .\scripts\run.ps1 -Task train
 
-# Milestone 3: Score T1_normal and T2_drift via models:/corptech_employee_churn@champion
+# Milestone 3: Score the T0 validation reference (>= 2026-05-15), T1_normal and T2_drift via models:/corptech_employee_churn@champion
 .\scripts\run.ps1 -Task infer
 
-# Milestone 4: Run Evidently AI drift checks -> Prometheus Pushgateway & Postgres
+# Milestone 4: Run Evidently AI drift checks (prediction PSI vs data/predictions_T0_reference.parquet) -> Prometheus Pushgateway & Postgres
 .\scripts\run.ps1 -Task monitor
 ```
 

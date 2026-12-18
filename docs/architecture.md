@@ -15,7 +15,7 @@ flowchart LR
     MLflow --> MinIOArt[("MinIO: mlflow artifacts")]
     MLflow --> Infer["03_batch_inference.py"]
     Raw --> Infer
-    Infer --> Preds["Predictions Parquet (T1 / T2)"]
+    Infer --> Preds["Predictions Parquet (T0 reference / T1 / T2)"]
     Preds --> Monitor["04_drift_monitoring.py (Evidently 0.7)"]
     Monitor --> Pushgw["Prometheus Pushgateway"]
     Pushgw --> Prom["Prometheus"]
@@ -64,6 +64,8 @@ Training uses a strict chronological split at `--cutoff-date 2026-05-15`:
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `T1_normal` | `False` (`0.0`) | `0.125` | `0.7051` (`0.0043`) | `0.0000` (`0` NULLs) | `5.28` | `0.0073` |
 | `T2_drift` | `True` (`1.0`) | `0.188` | `4.4115` (`4.4115`) | `0.1500` (`3,117` NULLs) | `7.40` | `0.0049` |
+
+> **Prediction drift reference:** raw `T0` has no model output, so `prediction_proba` PSI is computed against `data/predictions_T0_reference.parquet` — the T0 validation window (`>= 2026-05-15`, `52,617` rows) scored by `@champion`. Using validation rows rather than all of `T0` keeps the reference out-of-sample: in-sample training scores are overconfident and would inflate prediction PSI on every batch. Input-feature PSI and the eNPS missing check still use the full raw `T0`. Earlier runs passed only raw `T0`, so `mlops_prediction_drift_score` was always reported as `0.0`; the prediction PSI values for `T1_normal` / `T2_drift` and the Grafana screenshots must be refreshed after re-running `infer` and `monitor`.
 
 ### Root-Cause Diagnosis
 1. **Healthy Batch (`T1_normal`):** Only natural calendar growth in `months_since_promotion` (`PSI=0.7051`) and `tenure_years` (`PSI=0.2331`) drifts slightly (`2/16 = 0.125`), while `daily_hours` (`PSI=0.0043`) and `enps_score` (`0%` NULLs) remain stable. Grafana reports **STABLE** with zero alerts firing.

@@ -71,8 +71,14 @@ def run(
     output_path: Path,
     batch_name: str,
     model_uri: str,
+    start_date: str | None = None,
 ) -> None:
-    """Score a production batch using the @champion model from MLflow Registry."""
+    """Score a batch using the @champion model from MLflow Registry.
+
+    ``start_date`` keeps only rows with ``event_timestamp >= start_date`` *after* rolling
+    features are computed on the full history, so windows stay complete. It is used to score
+    the out-of-sample T0 validation window as the prediction-drift reference.
+    """
     if not input_path.exists():
         raise FileNotFoundError(f"Input batch Parquet not found: {input_path}")
 
@@ -80,6 +86,10 @@ def run(
     mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
 
     df = _compute_inference_features(input_path)
+    if start_date is not None:
+        df = df[df["event_timestamp"] >= pd.Timestamp(start_date, tz="UTC")].reset_index(drop=True)
+        if df.empty:
+            raise ValueError(f"No rows in {input_path} on or after --start-date {start_date}.")
     model = mlflow.sklearn.load_model(model_uri)
     threshold = _resolve_threshold(model_uri, default=0.5)
 
@@ -137,6 +147,14 @@ def parse_args() -> argparse.Namespace:
         default=default_uri,
         help=f"MLflow Model Registry URI (default: {default_uri}).",
     )
+    parser.add_argument(
+        "--start-date",
+        default=None,
+        help=(
+            "Optional YYYY-MM-DD: score only rows on/after this date (rolling features still "
+            "use the full history). Use 2026-05-15 on T0 to build the prediction-drift reference."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -147,4 +165,5 @@ if __name__ == "__main__":
         output_path=args.output,
         batch_name=args.batch_name,
         model_uri=args.model_uri,
+        start_date=args.start_date,
     )
