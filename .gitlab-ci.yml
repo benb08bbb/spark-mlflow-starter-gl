@@ -54,7 +54,7 @@ unit-tests:
   needs: []
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends openjdk-17-jre-headless procps > /dev/null
+    - apt-get install -y -qq --no-install-recommends openjdk-17-jre-headless procps libgomp1 > /dev/null
   script:
     - uv sync --frozen --dev
     - uv run pytest -v --junitxml=pytest-report.xml
@@ -79,6 +79,8 @@ semgrep:
   needs: []
   image: semgrep/semgrep:latest
   script:
+    # The image assumes code mounted at /src; GitLab checks out into $CI_PROJECT_DIR instead.
+    - unset SEMGREP_IN_DOCKER
     - semgrep scan
       --config p/python
       --config p/dockerfile
