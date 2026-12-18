@@ -161,3 +161,18 @@ def test_r2_download_configuration_and_scripts() -> None:
     makefile_text = (REPO_ROOT / "Makefile").read_text("utf-8")
     assert "download-data:" in makefile_text
     assert "seed-data-synthetic:" in makefile_text
+
+
+def test_gitlab_ci_mirrors_github_checks() -> None:
+    cfg = yaml.safe_load((REPO_ROOT / ".gitlab-ci.yml").read_text("utf-8"))
+    for job in ("lint-and-uv", "compose-config", "unit-tests", "gitleaks", "semgrep", "trivy"):
+        assert job in cfg, job
+        assert cfg[job]["stage"] in cfg["stages"]
+
+    lint_script = " ".join(cfg["lint-and-uv"]["script"])
+    for cmd in ("uv lock --check", "ruff check .", "ruff format --check ."):
+        assert cmd in lint_script
+    assert cfg["unit-tests"]["extends"] == ".uv"
+    assert any("pytest" in line for line in cfg["unit-tests"]["script"])
+    assert cfg["unit-tests"]["artifacts"]["reports"]["junit"] == "pytest-report.xml"
+    assert cfg["gitleaks"]["variables"]["GIT_DEPTH"] == "0"

@@ -26,7 +26,8 @@ Student starter repository for the **End-to-End MLOps with Apache Spark, Feast, 
 
 ```text
 spark-mlflow-starter/
-├── .github/workflows/ci.yml      # Ruff, uv lock, pytest, Gitleaks, Semgrep, Trivy CI
+├── .github/workflows/ci.yml      # Ruff, uv lock, pytest, Gitleaks, Semgrep, Trivy CI (GitHub)
+├── .gitlab-ci.yml                # Same checks as GitLab CI pipeline
 ├── docker-compose.yml            # Full local MLOps stack (pinned container tags)
 ├── Makefile                      # GNU make targets (up, seed-data, train, infer, monitor, test)
 ├── pyproject.toml                # Python 3.11+ dependencies (PySpark, Feast, MLflow, Evidently, LightGBM)
@@ -120,7 +121,7 @@ make lint        # PowerShell: .\scripts\run.ps1 -Task lint
 
 ## CI & Security Checks
 
-GitHub Actions ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs 5 checks on pushes and pull requests to `main` and `develop`:
+GitHub Actions ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs 5 checks on pushes and pull requests to `main` and `develop`. On GitLab, [`.gitlab-ci.yml`](./.gitlab-ci.yml) runs the same checks on merge requests and on pushes to `main` / `develop` (Docker Compose validation is a separate `compose-config` job, and pytest results show up in the merge request as a JUnit report):
 - `lint-and-uv`: `uv lock --check`, `uv sync --frozen --dev`, `ruff check .`, `ruff format --check .`, `bash -n infra/minio/init-buckets.sh`, `bash -n scripts/download_data.sh`, `docker compose config --quiet`
 - `unit-tests`: `uv run pytest -v` on Python 3.11 + Java 17
 - `gitleaks`: Git history secret scan
