@@ -1,0 +1,4 @@
+# Starý, už nevalidní R2 klíč (R2_STUDENT_SECRET_ACCESS_KEY). Do repozitáře byl
+# původně nahraný omylem v souboru `env` (commit 5dd399e, smazaný v 74eeee4).
+# Token už vyučující zneplatnil a vydal nový, proto tento nález ignorujeme.
+5dd399e6b45e05c6098767e8798d80ba2d68da09:env:generic-api-key:44

@@ -44,6 +44,12 @@ switch ($Task) {
     "build-features" { docker compose exec -T spark-jupyter python src/01_build_features.py }
     "train" { docker compose exec -T spark-jupyter python src/02_train_model.py }
     "infer" {
+        # Out-of-sample T0 validation window (>= cutoff) = reference for prediction drift.
+        docker compose exec -T spark-jupyter python src/03_batch_inference.py `
+            --input data/raw_T0_train.parquet `
+            --output data/predictions_T0_reference.parquet `
+            --batch-name T0_reference `
+            --start-date 2026-05-15
         docker compose exec -T spark-jupyter python src/03_batch_inference.py `
             --input data/raw_T1_prod_normal.parquet `
             --output data/predictions_T1_normal.parquet `
@@ -58,11 +64,13 @@ switch ($Task) {
             --reference data/raw_T0_train.parquet `
             --current data/predictions_T1_normal.parquet `
             --batch-name T1_normal `
+            --prediction-reference data/predictions_T0_reference.parquet `
             --html-report reports/drift_T1_normal.html
         docker compose exec -T spark-jupyter python src/04_drift_monitoring.py `
             --reference data/raw_T0_train.parquet `
             --current data/predictions_T2_drift.parquet `
             --batch-name T2_drift `
+            --prediction-reference data/predictions_T0_reference.parquet `
             --html-report reports/drift_T2_drift.html
     }
     "test" { docker compose exec -T spark-jupyter pytest -v }

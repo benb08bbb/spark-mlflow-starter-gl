@@ -92,43 +92,18 @@ def test_makefile_recipes_use_tab_indentation() -> None:
 
 
 @pytest.mark.parametrize(
-    ("module_name", "kwargs"),
+    "module_name",
     [
-        ("src.01_build_features", {"input_path": Path("data/raw_T0_train.parquet")}),
-        (
-            "src.02_train_model",
-            {
-                "entity_input": Path("data/raw_T0_train.parquet"),
-                "feast_repo": Path("feature_repo"),
-                "experiment_name": "test",
-                "model_name": "test_model",
-                "champion_alias": "champion",
-                "cutoff_date": "2026-05-15",
-            },
-        ),
-        (
-            "src.03_batch_inference",
-            {
-                "input_path": Path("data/raw_T1_prod_normal.parquet"),
-                "output_path": Path("data/predictions_T1_normal.parquet"),
-                "batch_name": "T1_normal",
-                "model_uri": "models:/corptech_employee_churn@champion",
-            },
-        ),
-        (
-            "src.04_drift_monitoring",
-            {
-                "reference_path": Path("data/raw_T0_train.parquet"),
-                "current_path": Path("data/predictions_T1_normal.parquet"),
-                "batch_name": "T1_normal",
-            },
-        ),
+        "src.01_build_features",
+        "src.02_train_model",
+        "src.03_batch_inference",
+        "src.04_drift_monitoring",
     ],
 )
-def test_student_skeletons_raise_not_implemented(module_name: str, kwargs: dict) -> None:
+def test_pipeline_modules_expose_run_and_parse_args(module_name: str) -> None:
     module = importlib.import_module(module_name)
-    with pytest.raises(NotImplementedError):
-        module.run(**kwargs)
+    assert callable(module.run)
+    assert callable(module.parse_args)
 
 
 def test_docker_compose_and_spark_dockerfile_settings() -> None:
@@ -186,3 +161,18 @@ def test_r2_download_configuration_and_scripts() -> None:
     makefile_text = (REPO_ROOT / "Makefile").read_text("utf-8")
     assert "download-data:" in makefile_text
     assert "seed-data-synthetic:" in makefile_text
+
+
+def test_gitlab_ci_mirrors_github_checks() -> None:
+    cfg = yaml.safe_load((REPO_ROOT / ".gitlab-ci.yml").read_text("utf-8"))
+    for job in ("lint-and-uv", "compose-config", "unit-tests", "gitleaks", "semgrep", "trivy"):
+        assert job in cfg, job
+        assert cfg[job]["stage"] in cfg["stages"]
+
+    lint_script = " ".join(cfg["lint-and-uv"]["script"])
+    for cmd in ("uv lock --check", "ruff check .", "ruff format --check ."):
+        assert cmd in lint_script
+    assert cfg["unit-tests"]["extends"] == ".uv"
+    assert any("pytest" in line for line in cfg["unit-tests"]["script"])
+    assert cfg["unit-tests"]["artifacts"]["reports"]["junit"] == "pytest-report.xml"
+    assert cfg["gitleaks"]["variables"]["GIT_DEPTH"] == "0"

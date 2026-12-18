@@ -1,0 +1,108 @@
+# GitLab CI equivalent of .github/workflows/ci.yml (same 5 checks).
+# Runs on merge requests and on pushes to main/develop, without duplicate branch+MR pipelines.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+stages:
+  - lint
+  - test
+  - security
+
+variables:
+  UV_CACHE_DIR: "$CI_PROJECT_DIR/.uv-cache"
+  UV_LINK_MODE: copy
+  UV_PYTHON: "3.11"
+
+.uv:
+  image: ghcr.io/astral-sh/uv:python3.11-bookworm-slim
+  cache:
+    key:
+      files:
+        - uv.lock
+    paths:
+      - .uv-cache
+  after_script:
+    - uv cache prune --ci || true
+
+lint-and-uv:
+  extends: .uv
+  stage: lint
+  script:
+    - uv lock --check
+    - uv sync --frozen --dev
+    - uv run ruff check .
+    - uv run ruff format --check .
+    - bash -n infra/minio/init-buckets.sh
+    - bash -n scripts/download_data.sh
+
+compose-config:
+  stage: lint
+  image: docker:29-cli
+  script:
+    - docker compose config --quiet
+
+unit-tests:
+  extends: .uv
+  stage: test
+  needs: []
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends openjdk-17-jre-headless procps libgomp1 > /dev/null
+  script:
+    - uv sync --frozen --dev
+    - uv run pytest -v --junitxml=pytest-report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: pytest-report.xml
+
+gitleaks:
+  stage: security
+  needs: []
+  image:
+    name: zricethezav/gitleaks:v8.30.1
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - gitleaks git --verbose --redact --config .gitleaks.toml .
+
+semgrep:
+  stage: security
+  needs: []
+  image: semgrep/semgrep:latest
+  script:
+    # The image assumes code mounted at /src; GitLab checks out into $CI_PROJECT_DIR instead.
+    - unset SEMGREP_IN_DOCKER
+    - semgrep scan
+      --config p/python
+      --config p/dockerfile
+      --config p/docker-compose
+      --config p/secrets
+      --error
+      --metrics=off
+
+trivy:
+  stage: security
+  needs: []
+  image:
+    name: aquasec/trivy:0.77.0
+    entrypoint: [""]
+  variables:
+    TRIVY_CACHE_DIR: "$CI_PROJECT_DIR/.trivy-cache"
+  cache:
+    key: trivy-db
+    paths:
+      - .trivy-cache
+  script:
+    - trivy fs --scanners vuln,secret --format table --exit-code 1 --ignore-unfixed
+      --severity CRITICAL,HIGH --skip-dirs .trivy-cache .
+    - trivy config --format table --exit-code 1 --severity CRITICAL,HIGH
+      --skip-dirs .trivy-cache .

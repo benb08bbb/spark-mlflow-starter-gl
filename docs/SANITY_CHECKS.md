@@ -114,7 +114,8 @@ After completing `notebooks/sandbox.ipynb` + `src/02_train_model.py` and running
 After completing `src/03_batch_inference.py` and running `make infer`:
 
 - Verify `src/03_batch_inference.py` imports **nothing** from `src/02_train_model.py` and loads strictly `models:/corptech_employee_churn@champion`.
-- Verify both prediction files exist and match row counts:
+- Verify all three prediction files exist and match row counts:
+  - `data/predictions_T0_reference.parquet`: T0 validation window only (`event_timestamp >= 2026-05-15`, **`52,617`** rows), scored out-of-sample by `@champion`; used by Milestone 4 as the `prediction_proba` drift reference.
   - `data/predictions_T1_normal.parquet`: **`20,781`** rows, includes `emp_id`, `event_timestamp`, monitored input features, `prediction` (`0`/`1`), `prediction_proba` (`0.0 <= p <= 1.0`), `0` NaNs in predictions.
   - `data/predictions_T2_drift.parquet`: **`20,781`** rows, completes **without crashing** despite `3,117` (`15%`) `NULL` values in `enps_score`.
 
@@ -130,7 +131,8 @@ After completing `src/04_drift_monitoring.py` and running `make monitor`:
 | **`enps_score` missing share** | **`0.00` (`0.0%`)** | **`0.15` (`15.0%`, `3,117` NULLs)** |
 | **Feature drift count / share** *(raw 16 cols)* | `2` / `0.125` *(natural calendar growth in `months_since_promotion` & `tenure_years`)* | `3+` / `>= 0.188` *(+ `daily_hours` & `prediction_proba`)* |
 | **Grafana Dashboard (`:3000`)** | Status **`STABLE`**; zero firing alerts | **`Dataset Drift Detected`** & **`Upstream eNPS Missing Values Spike`** (`> 5%`) **`FIRING`** |
-| **HTML Reports (`./reports/`)** | `reports/drift_T1_normal.html` present | `reports/drift_T2_drift.html` present |
+| **`prediction_proba` PSI** *(vs scored T0 validation window)* | **`~0.089`** *(below `0.2` threshold)* | **`~0.102`** *(higher than `T1_normal`, still below `0.2`)* |
+| **HTML Reports (`./reports/`)** | `reports/drift_T1_normal.html` + `drift_T1_normal_prediction.html` present | `reports/drift_T2_drift.html` + `drift_T2_drift_prediction.html` present |
 
 Verify live metric sinks directly:
 ```bash
