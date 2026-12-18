@@ -60,19 +60,19 @@ Training uses a strict chronological split at `--cutoff-date 2026-05-15`:
 
 ## 4. Drift Monitoring, Alert Thresholds & Incident Diagnosis (Milestones 3–4)
 
-| Batch | Dataset Drift Detected | Drifted Features Share | Max Feature PSI (`daily_hours` PSI) | `enps_score` Missing Ratio | Mean `daily_hours` | Mean Predicted Churn Prob |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `T1_normal` | `False` (`0.0`) | `0.125` | `0.7051` (`0.0043`) | `0.0000` (`0` NULLs) | `5.28` | `0.0073` |
-| `T2_drift` | `True` (`1.0`) | `0.188` | `4.4115` (`4.4115`) | `0.1500` (`3,117` NULLs) | `7.40` | `0.0049` |
+| Batch | Dataset Drift Detected | Drifted Features Share | Max Feature PSI (`daily_hours` PSI) | Prediction PSI (`prediction_proba`) | `enps_score` Missing Ratio | Mean `daily_hours` | Mean Predicted Churn Prob |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `T1_normal` | `False` (`0.0`) | `0.125` | `0.7051` (`0.0043`) | `0.0892` | `0.0000` (`0` NULLs) | `5.28` | `0.0073` |
+| `T2_drift` | `True` (`1.0`) | `0.188` | `4.4115` (`4.4115`) | `0.1016` | `0.1500` (`3,117` NULLs) | `7.40` | `0.0049` |
 
-> **Prediction drift reference:** raw `T0` has no model output, so `prediction_proba` PSI is computed against `data/predictions_T0_reference.parquet` — the T0 validation window (`>= 2026-05-15`, `52,617` rows) scored by `@champion`. Using validation rows rather than all of `T0` keeps the reference out-of-sample: in-sample training scores are overconfident and would inflate prediction PSI on every batch. Input-feature PSI and the eNPS missing check still use the full raw `T0`. Earlier runs passed only raw `T0`, so `mlops_prediction_drift_score` was always reported as `0.0`; the prediction PSI values for `T1_normal` / `T2_drift` and the Grafana screenshots must be refreshed after re-running `infer` and `monitor`.
+> **Prediction drift reference:** raw `T0` has no model output, so `prediction_proba` PSI is computed against `data/predictions_T0_reference.parquet` — the T0 validation window (`>= 2026-05-15`, `52,617` rows) scored by `@champion`. Using validation rows rather than all of `T0` keeps the reference out-of-sample: in-sample training scores are overconfident and would inflate prediction PSI on every batch. Input-feature PSI and the eNPS missing check still use the full raw `T0`. Earlier runs passed only raw `T0`, so `mlops_prediction_drift_score` was always reported as `0.0`; the values above and the screenshots below come from the corrected pipeline (reference mean predicted probability `0.0134`).
 
 ### Root-Cause Diagnosis
 1. **Healthy Batch (`T1_normal`):** Only natural calendar growth in `months_since_promotion` (`PSI=0.7051`) and `tenure_years` (`PSI=0.2331`) drifts slightly (`2/16 = 0.125`), while `daily_hours` (`PSI=0.0043`) and `enps_score` (`0%` NULLs) remain stable. Grafana reports **STABLE** with zero alerts firing.
 2. **Degraded Batch (`T2_drift`):** Two simultaneous production incidents occur:
    - **Severe Covariate Shift:** `daily_hours` shifts `+40%` (`5.28` -> `7.40`, `PSI=4.4115`), triggering **Dataset Drift Detected**.
    - **Upstream Data-Quality Breakage:** `enps_score` drops `15.0%` of values (`3,117` NULLs), triggering **Upstream eNPS Missing Values Spike** (`> 5%`).
-3. **Why `03_batch_inference.py` Did Not Crash:** Both numeric and categorical branches of the registered scikit-learn `Pipeline` include `SimpleImputer(strategy="median")` / `SimpleImputer(strategy="most_frequent")`, so `T2` completes with `0` NaN predictions (`20,781` rows scored). However, imputing missing `enps_score` values to the training median plus out-of-distribution `daily_hours` values shifts `mean_predicted_prob` (`0.0073` -> `0.0049`).
+3. **Why `03_batch_inference.py` Did Not Crash:** Both numeric and categorical branches of the registered scikit-learn `Pipeline` include `SimpleImputer(strategy="median")` / `SimpleImputer(strategy="most_frequent")`, so `T2` completes with `0` NaN predictions (`20,781` rows scored). However, imputing missing `enps_score` values to the training median plus out-of-distribution `daily_hours` values shifts `mean_predicted_prob` (`0.0073` -> `0.0049`). Prediction PSI rises only modestly (`0.0892` -> `0.1016`) and stays below the `0.2` prediction-drift threshold: median-imputed `enps_score` and the inflated `daily_hours` partly offset each other in the model output, so the incident is caught by input-feature PSI and the missing-value check rather than by prediction drift alone — a reminder to monitor inputs, not only scores.
 4. **Recommended Remediation:**
    - Add an upstream data-quality gate (fail/quarantine batches when `enps_score` null ratio exceeds `5%`) and fix the survey ingestion pipeline before retraining.
    - Once upstream `enps_score` is restored, evaluate whether the `+40%` `daily_hours` shift reflects a real operational change requiring model retraining on recent labeled data.

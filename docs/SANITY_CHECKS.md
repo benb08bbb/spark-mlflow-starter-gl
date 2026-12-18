@@ -131,7 +131,7 @@ After completing `src/04_drift_monitoring.py` and running `make monitor`:
 | **`enps_score` missing share** | **`0.00` (`0.0%`)** | **`0.15` (`15.0%`, `3,117` NULLs)** |
 | **Feature drift count / share** *(raw 16 cols)* | `2` / `0.125` *(natural calendar growth in `months_since_promotion` & `tenure_years`)* | `3+` / `>= 0.188` *(+ `daily_hours` & `prediction_proba`)* |
 | **Grafana Dashboard (`:3000`)** | Status **`STABLE`**; zero firing alerts | **`Dataset Drift Detected`** & **`Upstream eNPS Missing Values Spike`** (`> 5%`) **`FIRING`** |
-| **`prediction_proba` PSI** *(vs scored T0 validation window)* | Non-zero, low | Higher than `T1_normal` |
+| **`prediction_proba` PSI** *(vs scored T0 validation window)* | **`~0.089`** *(below `0.2` threshold)* | **`~0.102`** *(higher than `T1_normal`, still below `0.2`)* |
 | **HTML Reports (`./reports/`)** | `reports/drift_T1_normal.html` + `drift_T1_normal_prediction.html` present | `reports/drift_T2_drift.html` + `drift_T2_drift_prediction.html` present |
 
 Verify live metric sinks directly:
